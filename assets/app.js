@@ -1,4 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import { getDatabase, ref, set, get, onValue, runTransaction, onDisconnect, update } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-database.js";
 
 const firebaseConfig = {
@@ -15,9 +16,33 @@ const fbApp = initializeApp(firebaseConfig);
 const db = getDatabase(fbApp);
 
 const MAX_PLAYERS=4, START_SCORE=1000, ROUNDS=7;
-let CLIENT_ID;try{CLIENT_ID=sessionStorage.getItem("riskPlayerId");}catch{}
-CLIENT_ID=CLIENT_ID||(crypto.randomUUID?crypto.randomUUID():"c"+Math.random().toString(36).slice(2));
-try{sessionStorage.setItem("riskPlayerId",CLIENT_ID);}catch{}
+const auth=getAuth(fbApp);
+let CLIENT_ID, authPending, entryPending=false;
+async function ensureAuth(){
+  if(authPending)return authPending;
+  authPending=(async()=>{
+    await auth.authStateReady();
+    const user=auth.currentUser || (await signInAnonymously(auth)).user;
+    CLIENT_ID=user.uid;return user;
+  })();
+  try{return await authPending;}catch(e){authPending=null;throw e;}
+}
+const ROOT="riskRooms/v2";
+const SLOTS=["p0","p1","p2","p3"];
+const fromWire=room=>room?{...room,players:SLOTS.filter(k=>room.players?.[k]).map(k=>({...room.players[k],slot:k})),lastResult:room.lastResult?{...room.lastResult,results:Object.entries(room.lastResult.results||{}).map(([slot,r])=>({...r,slot}))}:null}:null;
+function toWire(room){
+ if(room===null)return null;
+ const {players,lastResult,log,...rest}=room;
+ return {...rest,players:Object.fromEntries(players.map(({slot,...p})=>[slot,p])),lastResult:lastResult?{round:lastResult.round,results:Object.fromEntries(lastResult.results.map(({slot,...r})=>[slot,r]))}:null};
+}
+async function entry(fn){
+ if(entryPending)return;
+ entryPending=true;
+ for(const id of ["createBtn","joinConfirm"])$(id).disabled=true;
+ try{await ensureAuth();await fn();}
+ catch(e){showConnErr("인증 또는 연결에 실패했습니다. 다시 시도해주세요.");}
+ finally{entryPending=false;for(const id of ["createBtn","joinConfirm"])$(id).disabled=false;}
+}
 let serverOffset=0;const serverNow=()=>Date.now()+serverOffset;
 onValue(ref(db,".info/serverTimeOffset"),s=>serverOffset=Number(s.val())||0);
 
@@ -39,18 +64,18 @@ function escapeHtml(s){return String(s ?? '').replace(/[&<>"']/g,c=>({"&":"&amp;
 function getName(){
   const n=$("nameInput").value.trim();
   if(!n){alert("닉네임을 입력해주세요.");return null}
-  const name=n.replace(/\s+/g," ").slice(0,16);
+  const name=n.replace(/\s+/g," ").slice(0,12);
   try{localStorage.setItem("formwheel_risk_name",name)}catch{}
   return name;
 }
-try{const savedName=localStorage.getItem("formwheel_risk_name");if(savedName && $("nameInput"))$("nameInput").value=savedName.slice(0,16)}catch{}
-function roomRef(code){ return ref(db, "rooms/"+code); }
+try{const savedName=localStorage.getItem("formwheel_risk_name");if(savedName && $("nameInput"))$("nameInput").value=savedName.slice(0,12)}catch{}
+function roomRef(code){ return ref(db, ROOT+"/"+code); }
 function showConnErr(msg){ const el=$("connErr"); el.textContent=msg; el.classList.remove("hidden"); }
 
 async function loadRoom(code){
   try{
     const snap=await get(roomRef(code));
-    return snap.exists() ? snap.val() : null;
+    return snap.exists() ? fromWire(snap.val()) : null;
   }catch(e){
     showConnErr("Firebase에 연결할 수 없습니다. 데이터베이스 규칙과 네트워크를 확인해주세요.");
     return null;
@@ -58,8 +83,8 @@ async function loadRoom(code){
 }
 async function mutateRoom(code,reducer){
  try{
-  const result=await runTransaction(roomRef(code),current=>{const next=reducer(current);return current===null&&next===undefined?null:next},{applyLocally:false});
-  if(result.committed&&result.snapshot.exists())state.room=result.snapshot.val();
+  const result=await runTransaction(roomRef(code),current=>{const next=reducer(fromWire(current));return current===null&&next===undefined?null:next===undefined?undefined:toWire(next)},{applyLocally:false});
+  if(result.committed&&result.snapshot.exists())state.room=fromWire(result.snapshot.val());
   return result.committed&&result.snapshot.exists();
  }catch(error){showConnErr("저장 실패: 다시 시도해주세요.");return false;}
 }
@@ -67,39 +92,50 @@ async function saveRoom(room){return mutateRoom(room.code,current=>current?undef
 function me(room){ return room ? (room.players||[]).find(p=>p.id===CLIENT_ID) : null; }
 function isHost(room){ return room && room.hostId===CLIENT_ID; }
 
-function startListening(code){
- const presence=ref(db,"rooms/"+code+"/presence/"+CLIENT_ID);
- onDisconnect(presence).set(false).then(()=>update(roomRef(code),{["presence/"+CLIENT_ID]:true})).catch(()=>showConnErr("연결 종료 감지 설정에 실패했습니다."));
- try{sessionStorage.setItem("riskRoom",code);}catch{}
-  if(state.unsubscribe) state.unsubscribe();
-  state.unsubscribe = onValue(roomRef(code), (snapshot)=>{
-    const fresh=snapshot.val();
-    if(!fresh)return;
-    handleRoomSnapshot(fresh);
-  }, ()=>{ showConnErr("실시간 연결이 끊겼습니다. 새로고침해주세요."); });
+async function startListening(code){
+ const slot=me(state.room)?.slot;
+ if(!slot)throw new Error("not a participant");
+ const presence=ref(db,ROOT+"/"+code+"/players/"+slot+"/connected");
+ await onDisconnect(presence).set(false);
+ try{await set(presence,true);}catch(e){await onDisconnect(presence).cancel();throw e;}
+ try{sessionStorage.setItem("riskRoomV2",code);}catch{}
+ if(state.unsubscribe)state.unsubscribe();
+ state.unsubscribe=onValue(roomRef(code),snapshot=>{
+   const fresh=fromWire(snapshot.val());
+   if(!fresh)return;
+   handleRoomSnapshot(fresh);
+ },()=>showConnErr("실시간 연결이 끊겼습니다. 새로고침해주세요."));
 }
-function stopListening(){
-  if(state.unsubscribe){ state.unsubscribe(); state.unsubscribe=null; }
+function stopListening(){if(state.unsubscribe){state.unsubscribe();state.unsubscribe=null;}}
+function mayEndDisconnected(room){
+ if(!me(room)||room.phase!=="playing")return false;
+ return isHost(room)?room.players.filter(p=>p.id!==CLIENT_ID).every(p=>!p.connected):room.players.some(p=>p.id===room.hostId&&!p.connected);
 }
-
+$("disconnectEnd").onclick=async()=>{
+ if(!state.room)return;
+ const ok=await mutateRoom(state.room.code,room=>{
+   if(!room||!mayEndDisconnected(room))return;
+   room.phase="ended";room.endReason={type:"disconnect"};return room;
+ });
+ if(ok)renderEnd();
+};
 async function handleRoomSnapshot(fresh){
-  const prevPhase = state.room ? state.room.phase : null;
-  state.room=fresh;
-  if((fresh.players||[]).some(p=>fresh.presence?.[p.id]===false)){
-    await mutateRoom(fresh.code,current=>{
-      if(!current)return;
-      const before=(current.players||[]).length;
-      current.players=(current.players||[]).filter(p=>current.presence?.[p.id]!==false);
-      if(current.players.length===before)return;
-      if(!current.players.some(p=>p.id===current.hostId))current.hostId=current.players[0]?.id||"";
-      if(current.phase==="playing"&&current.players.length<2){current.phase="ended";current.endReason={type:"disconnect"};}
+ const prevPhase=state.room?.phase;
+ state.room=fresh;
+ if(!me(fresh)){stopListening();show("home");showConnErr("방에서 나왔습니다. 다시 참가해주세요.");return;}
+ // Disconnected guests may resume using the same account and room code. A host
+ // can remove disconnected lobby participants, but cannot erase a live roster.
+ if(fresh.phase==="lobby"&&isHost(fresh)&&fresh.players.some(p=>p.id!==CLIENT_ID&&!p.connected)){
+   await mutateRoom(fresh.code,current=>{
+      if(!current||current.phase!=="lobby"||!isHost(current))return;
+      current.players=current.players.filter(p=>p.id===CLIENT_ID||p.connected);
       return current;
-    });return;
-  }
+   });return;
+ }
   fresh.players = fresh.players || [];
 
   if(fresh.phase==="lobby"){
-    renderLobby();
+    show("lobby");renderLobby();
   }
   if(fresh.phase==="playing"){
     if(prevPhase!=="playing"){
@@ -110,6 +146,7 @@ async function handleRoomSnapshot(fresh){
   }
   if(fresh.phase==="ended"){
     stopListening();
+    try{sessionStorage.removeItem("riskRoomV2");}catch{}
     renderEnd();
   }
 
@@ -123,50 +160,53 @@ async function handleRoomSnapshot(fresh){
 }
 
 // ---------- 홈 / 방 생성·참가 ----------
-$("createBtn").onclick=async ()=>{
+$("createBtn").onclick=()=>entry(async ()=>{
   const n=getName(); if(!n)return;
   state.name=n;
   let code=randomCode();
   for(let tries=0;tries<10 && await loadRoom(code);tries++)code=randomCode();
   const room={
-    code, phase:"lobby", round:1, hostId:CLIENT_ID,
-    players:[{id:CLIENT_ID,name:n,score:START_SCORE,bet:null}],
+    code, authVersion:2, phase:"lobby", round:1, hostId:CLIENT_ID,
+    players:[{slot:"p0",id:CLIENT_ID,name:n,score:START_SCORE,connected:true}],
     log:[], lastResult:null, endReason:null
   };
   const ok=await saveRoom(room);
   if(!ok)return;
-  startListening(code);
+  await startListening(code);
   renderLobby();
   show("lobby");
-};
+});
 
 $("joinBtn").onclick=()=>$("joinArea").classList.toggle("hidden");
 
-$("joinConfirm").onclick=async ()=>{
+$("joinConfirm").onclick=()=>entry(async ()=>{
   const n=getName(); if(!n)return;
   const code=$("roomInput").value.trim();
   if(!/^\d{6}$/.test(code)){alert("6자리 방 코드를 입력해주세요.");return}
+  const existing=await loadRoom(code);
+  if(!existing){showConnErr("방이 없거나 참가할 수 없습니다.");return;}
+  if(me(existing)){state.room=existing;state.name=n;await startListening(code);handleRoomSnapshot(existing);if(existing.phase==="lobby")show("lobby");else if(existing.phase==="playing")show("game");return;}
   const ok=await mutateRoom(code,room=>{
     if(!room||room.phase!=="lobby")return;
     room.players=room.players||[];
-    if(room.players.some(p=>p.id===CLIENT_ID))return room;
+    if(room.players.some(p=>p.id===CLIENT_ID))return;
     if(room.players.length>=MAX_PLAYERS)return;
-    room.players.push({id:CLIENT_ID,name:n,score:START_SCORE,bet:null});return room;
+    room.players.push({slot:SLOTS.find(k=>!room.players.some(p=>p.slot===k)),id:CLIENT_ID,name:n,score:START_SCORE,connected:true});return room;
   });
   if(!ok){alert("참가할 수 없는 방입니다. 시작 여부와 정원을 확인해주세요.");return;}
   const room=state.room;
   state.name=n; state.room=room;
-  startListening(code);
+  await startListening(code);
   renderLobby();
   show("lobby");
-};
+});
 
 $("startBtn").onclick=async ()=>{
   if(!state.room)return;
   const ok=await mutateRoom(state.room.code,fresh=>{
-    if(!fresh||!isHost(fresh)||fresh.phase!=="lobby"||fresh.players.length<2)return;
+    if(!fresh||!isHost(fresh)||fresh.phase!=="lobby"||fresh.players.length<2||fresh.players.some(p=>!p.connected))return;
     fresh.phase="playing";fresh.round=1;fresh.log=[];fresh.lastResult=null;fresh.endReason=null;fresh.betDeadline=serverNow()+30000;
-    fresh.players.forEach(p=>{p.score=START_SCORE;p.bet=null});return fresh;
+    fresh.players.forEach(p=>{p.score=START_SCORE;delete p.bet});return fresh;
   });if(!ok){alert("호스트만 2명 이상 모였을 때 시작할 수 있습니다.");return;}
   state.localRound=1; state.shownResultRound=0; state.selected=null;
   show("game");
@@ -202,6 +242,7 @@ function renderGame(){
   $("roundText").textContent=`ROUND ${room.round} / ${ROUNDS}`;
   $("myScore").textContent=`내 점수 ${fmt(myself.score)}`;
 
+  $("disconnectEnd").classList.toggle("hidden",!mayEndDisconnected(room));
   const max=Math.max(0,myself.score);
   const bets=[Math.min(100,max),Math.min(250,max),Math.min(500,max),max];
   const labels=["100","250","500","ALL-IN"];
@@ -254,10 +295,10 @@ async function resolveRound(expected){
     if(outcome==="bomb"){delta=-p.bet*2;emoji="💀";label="폭탄!";}
     delta=Math.max(-p.score,delta);
     p.score+=delta;
-    p._lastDelta={id:p.id,name:p.name,delta,emoji,label};
+    p._lastDelta={slot:p.slot,id:p.id,name:p.name,delta,emoji,label};
   });
   const results=room.players.map(p=>p._lastDelta);
-  room.players.forEach(p=>{delete p._lastDelta; p.bet=null;});
+  room.players.forEach(p=>{delete p._lastDelta; delete p.bet;});
   room.lastResult={round:room.round, results};
   room.log=[{round:room.round, results}, ...(room.log||[])].slice(0,20);
 
@@ -265,7 +306,7 @@ async function resolveRound(expected){
   const bustedPlayers = room.players.filter(p=>p.score<=0);
   if(bustedPlayers.length>0){
     room.phase="ended";
-    room.endReason={type:"bust", names:bustedPlayers.map(p=>p.name)};
+    room.endReason={type:"bust"};
   }else if(room.round>=ROUNDS){
     room.phase="ended";
     room.endReason={type:"rounds"};
@@ -283,10 +324,10 @@ function handlePlayingUpdate(){
   if(room.lastResult && room.lastResult.round!==state.shownResultRound && room.lastResult.round===state.localRound){
     state.shownResultRound=room.lastResult.round;
     const mine = room.lastResult.results.find(r=>r.id===CLIENT_ID) || room.lastResult.results[0];
-    $("resultBox").innerHTML=`<div class="emoji">${mine.emoji}</div><div class="big">${mine.label}</div><div>${mine.delta>=0?"+":""}${fmt(mine.delta)}점</div>`;
+    $("resultBox").innerHTML=`<div class="emoji">${escapeHtml(mine.emoji)}</div><div class="big">${escapeHtml(mine.label)}</div><div>${mine.delta>=0?"+":""}${fmt(mine.delta)}점</div>`;
     $("resultBox").classList.remove("hidden");
     $("betArea").classList.add("hidden");
-    $("gameLog").innerHTML=room.lastResult.results.map(r=>`${r.emoji} ${escapeHtml(r.name)}: ${r.delta>=0?"+":""}${fmt(r.delta)}점`).join("<br>")+"<br>"+$("gameLog").innerHTML;
+    $("gameLog").innerHTML=room.lastResult.results.map(r=>`${escapeHtml(r.emoji)} ${escapeHtml(r.name)}: ${r.delta>=0?"+":""}${fmt(r.delta)}점`).join("<br>")+"<br>"+$("gameLog").innerHTML;
 
     state.selected=null;
     state.localRound=room.round;
@@ -315,21 +356,35 @@ function renderEnd(){
   stopListening();
   const sorted=[...room.players].sort((a,b)=>b.score-a.score);
 
-  if(room.endReason && room.endReason.type==="bust"){
-    const bustedNames=room.endReason.names.map(escapeHtml).join(", ");
+  if(room.endReason?.type==="disconnect"){
+    $("winnerText").textContent="참가자 연결이 끊겨 게임을 종료했습니다. 현재 점수는 아래에서 확인할 수 있습니다.";
+  }else if(room.endReason && room.endReason.type==="bust"){
+    const bustedNames=room.players.filter(p=>p.score===0).map(p=>p.name).join(", ");
     const survivors=sorted.filter(p=>p.score>0);
     if(survivors.length===1){
-      $("winnerText").textContent=`${bustedNames}님의 점수가 0이 되어 게임 종료! ${escapeHtml(survivors[0].name)}님이 승리했습니다!`;
+      $("winnerText").textContent=`${bustedNames}님의 점수가 0이 되어 게임 종료! ${survivors[0].name}님이 승리했습니다!`;
     }else if(survivors.length>1){
-      const names=survivors.map(p=>escapeHtml(p.name)).join(", ");
+      const names=survivors.map(p=>p.name).join(", ");
       $("winnerText").textContent=`${bustedNames}님의 점수가 0이 되어 게임 종료! 나머지 플레이어(${names})가 승리했습니다!`;
     }else{
       $("winnerText").textContent=`${bustedNames}님의 점수가 0이 되어 게임이 종료되었습니다.`;
     }
   }else{
-    $("winnerText").textContent=`${sorted[0]?.name||"참가자 없음"}님이 ${fmt(sorted[0].score)}점으로 우승했습니다!`;
+    $("winnerText").textContent=`${sorted[0]?.name||"참가자 없음"}님이 ${fmt(sorted[0]?.score||0)}점으로 우승했습니다!`;
   }
 
   $("finalScores").innerHTML=sorted.map((p,i)=>`<div class="pbar"><span>${i+1}위 · ${escapeHtml(p.name)}${p.id===CLIENT_ID?" (나)":""}</span><b>${fmt(p.score)}점</b></div>`).join("");
   show("end");
 }
+
+// All scores are non-transferable room-local game points; host adjudicates
+// outcomes locally. No trusted server RNG or wagering currency is used.
+$("resumeBtn").onclick=()=>entry(async()=>{
+ const code=$("roomInput").value.trim();
+ if(!/^\d{6}$/.test(code)){showConnErr("6자리 방 코드를 입력해주세요.");return;}
+ const room=await loadRoom(code);
+ if(!room||!me(room)){showConnErr("이 계정의 참가 기록을 찾지 못했습니다.");return;}
+ state.room=room;state.localRound=room.round;
+ await startListening(code);show(room.phase==="playing"?"game":room.phase==="ended"?"end":"lobby");await handleRoomSnapshot(room);
+});
+try{const code=sessionStorage.getItem("riskRoomV2");if(code){$("roomInput").value=code;$("joinArea").classList.remove("hidden");}}catch{}

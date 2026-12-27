@@ -19,13 +19,13 @@
 <link rel="canonical" href="https://semicolonxss.github.io/Formwheel_Risk/">
 <meta property="og:url" content="https://semicolonxss.github.io/Formwheel_Risk/">
 </head>
-<body><a class="risk-skip" href="#risk-main">본문으로 바로가기</a><div role="note" style="position:relative;z-index:1;box-sizing:border-box;max-width:58rem;margin:12px auto;padding:10px 13px;border:1px solid #e3bc72;border-radius:10px;background:#fff7e9;color:#624414;font:14px/1.55 system-ui"><strong>🚧 온라인 리스크 대전 공사 중</strong><div>방을 만들거나 참가할 수 없어요. 온라인 서비스 복구 일정은 아직 확정되지 않았습니다.</div></div><details style="max-width:520px;margin:12px auto;padding:12px 16px;border:1px solid currentColor;border-radius:12px;opacity:.9"><summary style="cursor:pointer;font-weight:700">❔ 처음이신가요? 플레이 방법</summary><p style="line-height:1.65">방을 만들거나 6자리 코드로 참가하세요. 각 라운드에서 점수를 걸고 결과를 확인합니다.</p><p style="font-size:.9em">도움말은 버튼을 눌렀을 때만 열립니다.</p></details>
+<body><a class="risk-skip" href="#risk-main">본문으로 바로가기</a><div role="note" style="position:relative;z-index:1;box-sizing:border-box;max-width:58rem;margin:12px auto;padding:10px 13px;border:1px solid #e3bc72;border-radius:10px;background:#fff7e9;color:#624414;font:14px/1.55 system-ui"><strong>🚧 온라인 리스크 대전 공사 중</strong><div>인증된 새 방 연결을 준비했습니다. 기존 방 데이터와 분리되며, 운영 규칙 검증 전까지 연결 장애가 있을 수 있습니다.</div></div><details style="max-width:520px;margin:12px auto;padding:12px 16px;border:1px solid currentColor;border-radius:12px;opacity:.9"><summary style="cursor:pointer;font-weight:700">❔ 처음이신가요? 플레이 방법</summary><p style="line-height:1.65">방을 만들거나 6자리 코드로 참가하세요. 각 라운드에서 점수를 걸고 결과를 확인합니다.</p><p style="font-size:.9em">도움말은 버튼을 눌렀을 때만 열립니다.</p></details>
 <main class="app" id="risk-main" tabindex="-1">
   <div class="top"><a class="logo fw-hub-logo" href="https://semicolonxss.github.io/Formwheel/" aria-label="FormWheel 메인으로 이동"><span class="fw-hub-form">Form</span><span class="fw-hub-icon" aria-hidden="true"></span><span class="fw-hub-wheel">Wheel</span></a><div class="badge">RISK</div></div>
 
   <section id="home" class="card">
     <h1>Risk 🎲</h1>
-    <p>점수를 걸고, 운과 배짱으로 승부하세요.</p>
+    <p>방 안에서만 쓰는 가상 점수로 경쟁하세요. 실제 돈·환전 기능은 없으며 결과는 방장이 처리합니다.</p>
     <input id="nameInput" maxlength="12" placeholder="닉네임을 입력하세요">
     <div class="row">
       <button class="primary" id="createBtn">방 만들기</button>
@@ -33,10 +33,10 @@
     </div>
     <div id="joinArea" class="hidden">
       <input id="roomInput" maxlength="6" placeholder="방 코드 6자리">
-      <button class="primary" id="joinConfirm">방 참가하기</button>
+      <button class="primary" id="joinConfirm">방 참가하기</button><button class="secondary" id="resumeBtn">기존 방 재접속</button>
     </div>
-    <div id="connErr" class="connerr hidden"></div>
   </section>
+  <div id="connErr" role="alert" class="connerr hidden"></div>
 
   <section id="lobby" class="card hidden">
     <h2>대기실</h2>
@@ -61,7 +61,7 @@
       <div id="waitMsg" class="waitmsg hidden">다른 플레이어의 베팅을 기다리는 중...</div>
     </div>
     <div class="players-game" id="gamePlayers"></div>
-    <div id="gameLog" class="log"></div>
+    <div id="gameLog" class="log"></div><button id="disconnectEnd" class="secondary hidden">연결 끊긴 방 종료</button>
   </section>
 
   <section id="end" class="card hidden center">
@@ -73,7 +73,7 @@
 <section class="card" id="route-puzzle" aria-labelledby="route-title"><h2 id="route-title">🧩 경로 전략 퍼즐</h2><p>오른쪽 또는 아래로 이동해 모든 숫자의 합이 가장 작은 경로를 찾아보세요. 점수를 걸거나 보상을 교환하지 않는 독립 퍼즐입니다.</p><div id="route-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-width:320px;margin:12px auto"></div><p id="route-status" role="status"></p><div class="row"><button type="button" id="route-undo">한 칸 되돌리기</button><button type="button" id="route-reset">다시 풀기</button><button type="button" id="route-next">다음 퍼즐</button></div></section>
 <script>(()=>{const $=id=>document.getElementById(id),boards=[[1,4,2,7,2,1,6,2,5,2,1,3,7,4,2,1],[1,2,8,3,4,2,3,1,2,7,1,2,3,1,4,1],[1,6,1,2,2,3,5,1,4,1,2,4,2,3,1,1]];let n=0,path=[0];function render(){const b=boards[n],last=path.at(-1),grid=$('route-grid');grid.replaceChildren();for(let i=0;i<16;i++){const btn=document.createElement('button');btn.type='button';btn.textContent=b[i];btn.style.minHeight='44px';btn.setAttribute('aria-label',(Math.floor(i/4)+1)+'행 '+(i%4+1)+'열 비용 '+b[i]);btn.setAttribute('aria-pressed',String(path.includes(i)));if(path.includes(i))btn.style.outline='3px solid #e87920';btn.disabled=last===15||!((i===last+1&&last%4!==3)||i===last+4);btn.onclick=()=>{path.push(i);render()};grid.append(btn)}const total=path.reduce((s,i)=>s+b[i],0);const dp=b.map((v,i)=>i===0?v:v+Math.min(i%4?0:Infinity,i>=4?0:Infinity));for(let i=1;i<16;i++)dp[i]=b[i]+Math.min(i%4?dp[i-1]:Infinity,i>=4?dp[i-4]:Infinity);$('route-status').textContent='퍼즐 '+(n+1)+' / '+boards.length+' · 경로 합 '+total+(last===15?' · 최소 합 '+dp[15]+(total===dp[15]?' · 최적 경로 발견!':' · 다른 경로도 찾아보세요.'):'');$('route-undo').disabled=path.length===1}$('route-undo').onclick=()=>{if(path.length>1)path.pop();render()};$('route-reset').onclick=()=>{path=[0];render()};$('route-next').onclick=()=>{n=(n+1)%boards.length;path=[0];render()};render()})();</script></main>
 
-<script type="module" src="./assets/app.js?v=20261021-random5"></script>
+<script type="module" src="./assets/app.js?v=20261227-risk-v2"></script>
 <script type="module" src="https://semicolonxss.github.io/Formwheel/assets/live-presence.js?v=20261017-duration"></script>
 <script type="module" src="https://semicolonxss.github.io/Formwheel/shared/match-bridge.js?v=20261012-hideguide"></script>
 <!-- 세랜 대규모 개선: 독립형 도움말, 공유, 단축키. 게임 로직 및 데이터 저장은 변경하지 않음. -->
