@@ -102,11 +102,12 @@ async function startListening(code){
  if(state.unsubscribe)state.unsubscribe();
  state.unsubscribe=onValue(roomRef(code),snapshot=>{
    const fresh=fromWire(snapshot.val());
-   if(!fresh)return;
+   if(!fresh){resetMissingRoom("방이 종료되었습니다. 다시 참가해주세요.");return;}
    handleRoomSnapshot(fresh);
  },()=>showConnErr("실시간 연결이 끊겼습니다. 새로고침해주세요."));
 }
 function stopListening(){if(state.unsubscribe){state.unsubscribe();state.unsubscribe=null;}}
+function resetMissingRoom(message){stopListening();state.room=null;state.selected=null;try{sessionStorage.removeItem("riskRoomV2");}catch{}show("home");showConnErr(message);}
 function mayEndDisconnected(room){
  if(!me(room)||room.phase!=="playing")return false;
  return isHost(room)?room.players.filter(p=>p.id!==CLIENT_ID).every(p=>!p.connected):room.players.some(p=>p.id===room.hostId&&!p.connected);
@@ -122,7 +123,7 @@ $("disconnectEnd").onclick=async()=>{
 async function handleRoomSnapshot(fresh){
  const prevPhase=state.room?.phase;
  state.room=fresh;
- if(!me(fresh)){stopListening();show("home");showConnErr("방에서 나왔습니다. 다시 참가해주세요.");return;}
+ if(!me(fresh)){resetMissingRoom("방에서 나왔습니다. 다시 참가해주세요.");return;}
  // Disconnected guests may resume using the same account and room code. A host
  // can remove disconnected lobby participants, but cannot erase a live roster.
  if(fresh.phase==="lobby"&&isHost(fresh)&&fresh.players.some(p=>p.id!==CLIENT_ID&&!p.connected)){
