@@ -18,6 +18,38 @@
 <meta name="description" content="선택과 위험 요소를 이용해 경쟁하는 전략 게임.">
 <link rel="canonical" href="https://semicolonxss.github.io/Formwheel_Risk/">
 <meta property="og:url" content="https://semicolonxss.github.io/Formwheel_Risk/">
+<style id="fw-arcade-polish-20261228">
+/* Default arcade design only. Equipped Formwheel themes, app state and game rules are unchanged. */
+body:not([data-fw-global-theme]){--arc-bg:#102a23;--arc-panel:#19382e;--arc-inset:#234b3d;--arc-line:#557868;--arc-text:#f8f7ee;--arc-muted:#c7dacc;--arc-accent:#efc96d;--arc-action-text:#33250d;--arc-soft:#384733;--arc-danger:#f9a095;background-color:var(--arc-bg);background-image:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--arc-accent) 12%,transparent),transparent 42%),radial-gradient(ellipse at 95% 7%,color-mix(in srgb,var(--arc-accent) 8%,transparent),transparent 32%);color:var(--arc-text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR",system-ui,sans-serif;font-kerning:normal}
+body:not([data-fw-global-theme]) :is(.card,.panel,.menu-card,.mode-card){min-width:0;border:1px solid var(--arc-line);border-radius:20px;background-color:var(--arc-panel);color:var(--arc-text);box-shadow:0 12px 34px #00000016}
+body:not([data-fw-global-theme]) :is(h1,h2,h3){letter-spacing:-.04em;line-height:1.22;overflow-wrap:anywhere}
+body:not([data-fw-global-theme]) :is(.logo,.home,.fw-footer){color:var(--arc-muted)}
+body:not([data-fw-global-theme]) :is(.home,.secondary,.smallBtn,.settingsOpen,.mode-option){background:var(--arc-inset);color:var(--arc-text);border:1px solid var(--arc-line)}
+body:not([data-fw-global-theme]) :is(.primary,button.btn.primary){background:var(--arc-accent);color:var(--arc-action-text);border:1px solid transparent;font-weight:850}
+body:not([data-fw-global-theme]) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),select,textarea){background:var(--arc-panel);color:var(--arc-text);border-color:var(--arc-line);min-width:0;max-width:100%}
+body:not([data-fw-global-theme]) :is(input,textarea)::placeholder{color:var(--arc-muted);opacity:.85}
+body:not([data-fw-global-theme]) :is(button,a,input,select,textarea):focus-visible{outline:3px solid var(--arc-accent);outline-offset:3px}
+body:not([data-fw-global-theme]) :is(button,select,input){font-variant-numeric:tabular-nums}
+body:not([data-fw-global-theme]) :is(.fw-footer){border-color:var(--arc-line)}
+body:not([data-fw-global-theme]) #seran-kit{color:#263145}
+body:not([data-fw-global-theme]) #seran-kit button{color:#263145}
+
+body:not([data-fw-global-theme]) .badge{background:#e6c27a;color:#33250d;letter-spacing:.08em}
+body:not([data-fw-global-theme]) #home{background:linear-gradient(145deg,#244d3d,#18352a);border-top:3px solid #efc96d}
+body:not([data-fw-global-theme]) :is(p,.small,.score,.log){color:var(--arc-muted)}
+body:not([data-fw-global-theme]) :is(.room,.player,.result,.players-game>div){background:#234b3d;border-color:#557868;color:#f7f3e0}
+body:not([data-fw-global-theme]) .room{font-variant-numeric:tabular-nums;color:#f6de9f;border:1px solid #a18d53}
+body:not([data-fw-global-theme]) .player.me{border-color:#efc96d}
+body:not([data-fw-global-theme]) .bet{background:#38634f;border:1px solid #608870;color:#fff6d7}
+body:not([data-fw-global-theme]) .bet.selected{background:#efc96d;color:#30220c;border-color:#a68a47;box-shadow:0 0 0 2px #f6df9e66}
+body:not([data-fw-global-theme]) .log{background:#102a23;border:1px solid #476653;border-radius:12px;padding:10px}
+body:not([data-fw-global-theme]) .result{border:1px solid #78916b}
+body:not([data-fw-global-theme]) .row{flex-wrap:wrap}
+
+@media(max-width:600px){body:not([data-fw-global-theme]) :is(.card,.panel,.menu-card,.mode-card){border-radius:16px}body:not([data-fw-global-theme]) :is(.hero h1,.intro h1){overflow-wrap:anywhere}body:not([data-fw-global-theme]) :is(.row,.actions,.toolbar){min-width:0}body:not([data-fw-global-theme]) :is(.roomcode,.room-code,.roomCode){letter-spacing:clamp(2px,1vw,5px)}}
+@media(prefers-reduced-motion:reduce){body:not([data-fw-global-theme]) :is(.mode-card,.menu-card,.upgrade){transition:none}body:not([data-fw-global-theme]) :is(.mode-card,.menu-card,.upgrade):hover{transform:none}}
+body:not([data-fw-global-theme]) .pbar .tag{color:#e1eacc}body:not([data-fw-global-theme]) .pbar .tag.wait{color:#f5d887}body:not([data-fw-global-theme]) .pbar .tag.done{color:#a1f3b4}body:not([data-fw-global-theme]) .waitmsg{color:#c7dacc}body:not([data-fw-global-theme]) .connerr{color:#ffb0a8}body:not([data-fw-global-theme]) #seran-kit p{color:#263145}
+</style>
 </head>
 <body><a class="risk-skip" href="#risk-main">본문으로 바로가기</a><details style="max-width:520px;margin:12px auto;padding:12px 16px;border:1px solid currentColor;border-radius:12px;opacity:.9"><summary style="cursor:pointer;font-weight:700">❔ 처음이신가요? 플레이 방법</summary><p style="line-height:1.65">방을 만들거나 6자리 코드로 참가하세요. 각 라운드에서 점수를 걸고 결과를 확인합니다.</p><p style="font-size:.9em">도움말은 버튼을 눌렀을 때만 열립니다.</p></details>
 <main class="app" id="risk-main" tabindex="-1">
